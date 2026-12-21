@@ -1,0 +1,231 @@
+{
+  "id": "AttendanceRpt001",
+  "name": "Monthly attendance summary (CSV -> email)",
+  "active": false,
+  "nodes": [
+    {
+      "id": "b1a0c0de-0000-4000-8000-000000000001",
+      "name": "1st of every month, 08:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "months",
+              "monthsInterval": 1,
+              "triggerAtDayOfMonth": 1,
+              "triggerAtHour": 8,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "b1a0c0de-0000-4000-8000-000000000002",
+      "name": "Run manually (test)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "b1a0c0de-0000-4000-8000-000000000003",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        100
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1",
+              "name": "csvPath",
+              "value": "/data/files/attendance.csv",
+              "type": "string"
+            },
+            {
+              "id": "a2",
+              "name": "emailTo",
+              "value": "manager@example.com",
+              "type": "string"
+            },
+            {
+              "id": "a3",
+              "name": "emailFrom",
+              "value": "n8n@example.com",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b1a0c0de-0000-4000-8000-000000000004",
+      "name": "Read attendance CSV",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        480,
+        100
+      ],
+      "parameters": {
+        "fileSelector": "={{ $json.csvPath }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "b1a0c0de-0000-4000-8000-000000000005",
+      "name": "Parse CSV",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        720,
+        100
+      ],
+      "parameters": {
+        "options": {}
+      }
+    },
+    {
+      "id": "b1a0c0de-0000-4000-8000-000000000006",
+      "name": "Sum hours per person",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        100
+      ],
+      "parameters": {
+        "jsCode": "// Turns the attendance rows into an hours-per-person summary for one month.\n// Each CSV row: date (YYYY-MM-DD), employee, check_in (HH:MM), check_out (HH:MM).\nconst rows = $input.all().map(item => item.json);\n\nconst toMinutes = (t) => {\n  const [h, m] = String(t).trim().split(':').map(Number);\n  return h * 60 + m;\n};\n\n// The report covers LAST month (the schedule runs on the 1st of each month).\nconst today = new Date();\nconst last = new Date(today.getFullYear(), today.getMonth() - 1, 1);\nlet month = `${last.getFullYear()}-${String(last.getMonth() + 1).padStart(2, '0')}`;\n\n// Demo safety net: if the file has no data for last month, use the latest month it has.\nconst monthsInFile = [...new Set(rows.map(r => String(r.date).slice(0, 7)))].sort();\nlet note = '';\nif (!monthsInFile.includes(month) && monthsInFile.length > 0) {\n  const latest = monthsInFile[monthsInFile.length - 1];\n  note = `No rows for ${month}; showing ${latest}, the latest month in the file.`;\n  month = latest;\n}\n\nconst people = {};\nlet skipped = 0;\nfor (const r of rows) {\n  if (!String(r.date).startsWith(month)) continue;\n  const minutes = toMinutes(r.check_out) - toMinutes(r.check_in);\n  if (!(minutes > 0)) { skipped++; continue; } // empty or invalid times\n  const name = String(r.employee).trim();\n  people[name] ??= { employee: name, days: 0, minutes: 0 };\n  people[name].days += 1;\n  people[name].minutes += minutes;\n}\n\nconst fmt = (min) => `${Math.floor(min / 60)}h ${String(min % 60).padStart(2, '0')}m`;\nconst list = Object.values(people)\n  .sort((a, b) => a.employee.localeCompare(b.employee))\n  .map(p => ({ ...p, hours: Math.round(p.minutes / 6) / 10, hoursText: fmt(p.minutes) }));\nconst totalMinutes = list.reduce((sum, p) => sum + p.minutes, 0);\n\nconst [y, m] = month.split('-').map(Number);\nconst monthName = new Date(y, m - 1, 1).toLocaleString('en-GB', { month: 'long', year: 'numeric' });\n\nconst cell = 'style=\"border:1px solid #ccc;padding:6px 10px\"';\nconst tableRows = list\n  .map(p => `<tr><td ${cell}>${p.employee}</td><td ${cell} align=\"right\">${p.days}</td><td ${cell} align=\"right\">${p.hoursText}</td></tr>`)\n  .join('');\nconst html = `\n<p>Hello,</p>\n<p>Here is the attendance summary for <b>${monthName}</b>:</p>\n<table style=\"border-collapse:collapse;font-family:sans-serif\">\n  <tr><th ${cell}>Employee</th><th ${cell}>Days worked</th><th ${cell}>Hours</th></tr>\n  ${tableRows}\n  <tr><td ${cell}><b>Total</b></td><td ${cell}></td><td ${cell} align=\"right\"><b>${fmt(totalMinutes)}</b></td></tr>\n</table>\n${note ? `<p><i>${note}</i></p>` : ''}\n${skipped ? `<p><i>${skipped} row(s) skipped because the times were empty or invalid.</i></p>` : ''}\n<p>Sent automatically by n8n.</p>`;\n\nreturn [{ json: { month, subject: `Attendance summary - ${monthName}`, html, people: list, totalHours: Math.round(totalMinutes / 6) / 10, note } }];\n"
+      }
+    },
+    {
+      "id": "b1a0c0de-0000-4000-8000-000000000007",
+      "name": "Send summary email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1200,
+        100
+      ],
+      "parameters": {
+        "fromEmail": "={{ $('Settings').first().json.emailFrom }}",
+        "toEmail": "={{ $('Settings').first().json.emailTo }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "html",
+        "html": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "MailpitSmtp00001",
+          "name": "Mailpit SMTP (local test)"
+        }
+      }
+    },
+    {
+      "id": "b1a0c0de-0000-4000-8000-000000000008",
+      "name": "Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        200,
+        -260
+      ],
+      "parameters": {
+        "width": 560,
+        "height": 220,
+        "content": "## Monthly attendance summary\nRuns on the **1st of each month at 08:00**, once the workflow is **Published** (button top right).\nTo test now: **Execute** > *From Run manually (test)*.\n\n1. **Settings** - change the CSV path and who receives the email here.\n2. Reads `data/attendance.csv` and adds up the hours per person for **last month**.\n3. Sends the summary by email (Mailpit locally, Gmail in production)."
+      }
+    }
+  ],
+  "connections": {
+    "1st of every month, 08:00": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run manually (test)": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Read attendance CSV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read attendance CSV": {
+      "main": [
+        [
+          {
+            "node": "Parse CSV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse CSV": {
+      "main": [
+        [
+          {
+            "node": "Sum hours per person",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sum hours per person": {
+      "main": [
+        [
+          {
+            "node": "Send summary email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Lisbon"
+  },
+  "pinData": {},
+  "tags": []
+}

@@ -1,0 +1,14 @@
+# Secrets
+.env
+*.env
+!.env.example
+
+# Backups contain your data (and encrypted credentials)
+backups/*
+!backups/.gitkeep
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+local-test-owner.txt

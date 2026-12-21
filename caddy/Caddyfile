@@ -1,0 +1,9 @@
+# Caddy = web server that gets and renews a free HTTPS certificate (Let's Encrypt)
+# automatically. It only runs with: docker compose --profile production up -d
+#
+# Requirements: N8N_HOST in .env is your domain (e.g. automation.example.com),
+# the domain's DNS "A record" points to this server, and ports 80/443 are open.
+{$N8N_HOST} {
+	encode zstd gzip
+	reverse_proxy n8n:5678
+}
