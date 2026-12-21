@@ -16,6 +16,17 @@ per-task fee. It comes with:
 - a ready-made example: *on the 1st of each month, email a summary of hours worked per person*;
 - a test mailbox (Mailpit) so you can try emails without sending real ones.
 
+## What has been tested
+
+| Part | Status |
+|------|--------|
+| Local stack (n8n, PostgreSQL, Mailpit), example workflow, email in Mailpit | **Tested** (by hand and in CI) |
+| Backup, restore and update scripts (PowerShell and bash) | **Tested** (by hand; bash versions also in CI) |
+| Caddy configuration file | Syntax validated only |
+| **HTTPS with Caddy on a real server and domain** (section 4) | **Not tested yet** |
+| **Google Sheets instead of CSV** (section 7) | **Not tested yet** — instructions only |
+| **Gmail instead of Mailpit** (section 8) | **Not tested yet** — instructions only |
+
 ---
 
 ## Contents
@@ -104,6 +115,9 @@ To stop: `docker compose stop`. To start again: `docker compose up -d`.
 Your data is kept between stops.
 
 ## 4. Install on a server (for real use)
+
+> ⚠️ **Not tested yet** on a real server with a real domain. The Caddy file passes Caddy's own
+> syntax check, but the full HTTPS setup below has not been tried end to end.
 
 You do this once; it takes about 30 minutes. If you are not comfortable with a terminal,
 ask your IT person — every step is copy-paste.
@@ -197,6 +211,8 @@ date,employee,check_in,check_out
 
 ## 7. Use Google Sheets instead of the CSV file
 
+> ⚠️ **Not tested yet.** These are instructions only; they have not been tried with a real Google account.
+
 Keep your attendance in a Google Sheet with the same columns
 (`date`, `employee`, `check_in`, `check_out`) in the first row.
 Format the `date` column as plain text `YYYY-MM-DD` and times as `HH:MM`
@@ -217,6 +233,8 @@ Format the `date` column as plain text `YYYY-MM-DD` and times as `HH:MM`
 4. Click **Execute → From Run manually (test)** to check, then **Publish**.
 
 ## 8. Send real email with Gmail
+
+> ⚠️ **Not tested yet.** These are instructions only; they have not been tried with a real Gmail account.
 
 The easiest way is Gmail's SMTP with an **App Password** (a separate password just for n8n,
 which you can revoke at any time without changing your real password).
