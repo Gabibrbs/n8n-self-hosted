@@ -70,12 +70,13 @@ jobs:
           done
           echo "n8n did not become healthy"; exit 1
 
-      - name: Import example credential and workflow
+      - name: Import example credential and workflows
         run: |
           ./scripts/import-examples.sh | tee import.log
           grep -q "Successfully imported 1 credential" import.log
-          grep -q "Successfully imported 1 workflow" import.log
+          grep -q "Successfully imported 2 workflows" import.log
           grep -q "AttendanceRpt001" import.log
+          grep -q "AttendanceGgl001" import.log
 
       - name: Run the workflow and check the email arrived in Mailpit
         run: |

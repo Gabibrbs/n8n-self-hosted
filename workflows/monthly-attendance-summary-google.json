@@ -1,0 +1,204 @@
+{
+  "id": "AttendanceGgl001",
+  "name": "Monthly attendance summary (Google Sheets -> Gmail)",
+  "active": false,
+  "nodes": [
+    {
+      "id": "b2a0c0de-0000-4000-8000-000000000001",
+      "name": "1st of every month, 08:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "months",
+              "monthsInterval": 1,
+              "triggerAtDayOfMonth": 1,
+              "triggerAtHour": 8,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "b2a0c0de-0000-4000-8000-000000000002",
+      "name": "Run manually (test)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "b2a0c0de-0000-4000-8000-000000000003",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        100
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a2",
+              "name": "emailTo",
+              "value": "manager@example.com",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b2a0c0de-0000-4000-8000-000000000004",
+      "name": "Read attendance sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        480,
+        100
+      ],
+      "parameters": {
+        "authentication": "oAuth2",
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Attendance (n8n demo)"
+        },
+        "filtersUI": {},
+        "options": {}
+      }
+    },
+    {
+      "id": "b2a0c0de-0000-4000-8000-000000000006",
+      "name": "Sum hours per person",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        100
+      ],
+      "parameters": {
+        "jsCode": "// Turns the attendance rows into an hours-per-person summary for one month.\n// Each sheet row: date (text YYYY-MM-DD), employee, check_in, check_out.\n// Times can arrive as text or as a number (see toMinutes).\nconst rows = $input.all().map(item => item.json);\n\n// Accepts \"08:30\", \"8:30:00\", \"8:30 AM\", and numbers (also when sent as text, \"0.354\" or \"0,354\"):\n//   below 1  = Google Sheets time, a fraction of a day (0.5 = 12:00)\n//   1 to 24  = decimal hours (8.5 = 08:30)\n//   above 24 = date + time; only the time part counts\n// Anything else gives NaN, so the row is counted as skipped.\nconst toMinutes = (t) => {\n  const text = String(t ?? '').trim();\n  const clock = text.match(/^(\\d{1,2}):(\\d{2})(?::\\d{2})?\\s*([ap]m)?$/i);\n  if (clock) {\n    let h = Number(clock[1]);\n    if (clock[3]) h = (h % 12) + (clock[3].toLowerCase() === 'pm' ? 12 : 0);\n    return h * 60 + Number(clock[2]);\n  }\n  if (!/^\\d*[.,]?\\d+$/.test(text)) return NaN;\n  const n = Number(text.replace(',', '.'));\n  if (n >= 1 && n <= 24) return Math.round(n * 60);\n  return Math.round((n % 1) * 24 * 60);\n};\n\n// The report covers LAST month (the schedule runs on the 1st of each month).\nconst today = new Date();\nconst last = new Date(today.getFullYear(), today.getMonth() - 1, 1);\nlet month = `${last.getFullYear()}-${String(last.getMonth() + 1).padStart(2, '0')}`;\n\n// Demo safety net: if the file has no data for last month, use the latest month it has.\nconst monthsInFile = [...new Set(rows.map(r => String(r.date).slice(0, 7)))].sort();\nlet note = '';\nif (!monthsInFile.includes(month) && monthsInFile.length > 0) {\n  const latest = monthsInFile[monthsInFile.length - 1];\n  note = `No rows for ${month}; showing ${latest}, the latest month in the file.`;\n  month = latest;\n}\n\nconst people = {};\nlet skipped = 0;\nfor (const r of rows) {\n  if (!String(r.date).startsWith(month)) continue;\n  const minutes = toMinutes(r.check_out) - toMinutes(r.check_in);\n  if (!(minutes > 0)) { skipped++; continue; } // empty or invalid times\n  const name = String(r.employee).trim();\n  people[name] ??= { employee: name, days: 0, minutes: 0 };\n  people[name].days += 1;\n  people[name].minutes += minutes;\n}\n\nconst fmt = (min) => `${Math.floor(min / 60)}h ${String(min % 60).padStart(2, '0')}m`;\nconst list = Object.values(people)\n  .sort((a, b) => a.employee.localeCompare(b.employee))\n  .map(p => ({ ...p, hours: Math.round(p.minutes / 6) / 10, hoursText: fmt(p.minutes) }));\nconst totalMinutes = list.reduce((sum, p) => sum + p.minutes, 0);\n\nconst [y, m] = month.split('-').map(Number);\nconst monthName = new Date(y, m - 1, 1).toLocaleString('en-GB', { month: 'long', year: 'numeric' });\n\nconst cell = 'style=\"border:1px solid #ccc;padding:6px 10px\"';\nconst tableRows = list\n  .map(p => `<tr><td ${cell}>${p.employee}</td><td ${cell} align=\"right\">${p.days}</td><td ${cell} align=\"right\">${p.hoursText}</td></tr>`)\n  .join('');\nconst html = `\n<p>Hello,</p>\n<p>Here is the attendance summary for <b>${monthName}</b>:</p>\n<table style=\"border-collapse:collapse;font-family:sans-serif\">\n  <tr><th ${cell}>Employee</th><th ${cell}>Days worked</th><th ${cell}>Hours</th></tr>\n  ${tableRows}\n  <tr><td ${cell}><b>Total</b></td><td ${cell}></td><td ${cell} align=\"right\"><b>${fmt(totalMinutes)}</b></td></tr>\n</table>\n${note ? `<p><i>${note}</i></p>` : ''}\n${skipped ? `<p><i>${skipped} row(s) skipped because the times were empty or invalid.</i></p>` : ''}\n<p>Sent automatically by n8n.</p>`;\n\nreturn [{ json: { month, subject: `Attendance summary - ${monthName}`, html, people: list, totalHours: Math.round(totalMinutes / 6) / 10, note } }];\n"
+      }
+    },
+    {
+      "id": "b2a0c0de-0000-4000-8000-000000000007",
+      "name": "Send summary email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        960,
+        100
+      ],
+      "parameters": {
+        "authentication": "oAuth2",
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $('Settings').first().json.emailTo }}",
+        "subject": "={{ $json.subject }}",
+        "emailType": "html",
+        "message": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      }
+    },
+    {
+      "id": "b2a0c0de-0000-4000-8000-000000000008",
+      "name": "Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        200,
+        -260
+      ],
+      "parameters": {
+        "width": 560,
+        "height": 280,
+        "content": "## Monthly attendance summary (Google)\nRuns on the **1st of each month at 08:00**, once the workflow is **Published** (button top right).\nTo test now: **Execute** > *From Run manually (test)*.\n\n1. **Settings** - change who receives the email here.\n2. **Read attendance sheet** - pick your Google Sheets credential and the document (*From list*). Reads the sheet `Attendance (n8n demo)` and adds up the hours per person for **last month**. Columns: `date` (YYYY-MM-DD), `employee`, `check_in`, `check_out`.\n3. **Send summary email** - pick your Gmail credential. Sends a **real** email from that account."
+      }
+    }
+  ],
+  "connections": {
+    "1st of every month, 08:00": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run manually (test)": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Read attendance sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read attendance sheet": {
+      "main": [
+        [
+          {
+            "node": "Sum hours per person",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sum hours per person": {
+      "main": [
+        [
+          {
+            "node": "Send summary email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Lisbon"
+  },
+  "pinData": {},
+  "tags": []
+}

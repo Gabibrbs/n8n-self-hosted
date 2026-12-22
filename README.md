@@ -24,8 +24,9 @@ per-task fee. It comes with:
 | Backup, restore and update scripts (PowerShell and bash) | **Tested** (by hand; bash versions also in CI) |
 | Caddy configuration file | Syntax validated only |
 | **HTTPS with Caddy on a real server and domain** (section 4) | **Not tested yet** |
-| **Google Sheets instead of CSV** (section 7) | **Not tested yet** — instructions only |
-| **Gmail instead of Mailpit** (section 8) | **Not tested yet** — instructions only |
+| Google Sheets instead of CSV (section 7) | **Tested** by hand on 22 Dec 2026: real Google account (OAuth), local n8n |
+| Gmail instead of Mailpit, with the Gmail node (section 8) | **Tested** by hand on 22 Dec 2026: real Google account (OAuth), local n8n |
+| **Gmail through SMTP with an App Password** (section 8, alternative) | **Not tested yet** — instructions only |
 
 ---
 
@@ -211,32 +212,54 @@ date,employee,check_in,check_out
 
 ## 7. Use Google Sheets instead of the CSV file
 
-> ⚠️ **Not tested yet.** These are instructions only; they have not been tried with a real Google account.
+The ready-made workflow *Monthly attendance summary (Google Sheets -> Gmail)* reads a Google Sheet and
+sends the summary with Gmail. `import-examples` (section 3, step 6) loads it together with the CSV one.
 
-Keep your attendance in a Google Sheet with the same columns
-(`date`, `employee`, `check_in`, `check_out`) in the first row.
-Format the `date` column as plain text `YYYY-MM-DD` and times as `HH:MM`
-(*Format → Number → Plain text*), so they arrive exactly like in the CSV.
+> **Tested** on 22 Dec 2026 with a real Google account and n8n running locally: all 216 rows were read,
+> the totals matched the CSV version and the email arrived in Gmail.
 
-1. **Create a Google credential.** In n8n: **Credentials → Create → Google Sheets OAuth2 API**.
-   n8n shows an *OAuth Redirect URL*; follow the guide linked in that screen
-   (<https://docs.n8n.io/integrations/builtin/credentials/google/oauth-single-service/>) to create a
-   Client ID and Secret in Google Cloud Console, paste them, and click **Sign in with Google**.
-   - This needs your HTTPS domain (section 4); Google does not accept most non-HTTPS addresses.
-   - Simpler alternative for one sheet: a **Service Account** credential
-     (<https://docs.n8n.io/integrations/builtin/credentials/google/service-account/>), then *share* the
-     sheet with the service account's email address.
-2. **Swap the boxes.** Delete **Read attendance CSV** and **Parse CSV**. Add a **Google Sheets** node,
-   action **Get row(s) in sheet**, choose your credential, the document and the sheet.
-3. Connect **Settings → Google Sheets → Sum hours per person**. Nothing else changes: the Code node
-   receives the same columns.
-4. Click **Execute → From Run manually (test)** to check, then **Publish**.
+**Prepare the sheet.** Use the same columns (`date`, `employee`, `check_in`, `check_out`) in the first
+row. Keep `date` as plain text `YYYY-MM-DD` (*Format → Number → Plain text*). Times can be text
+(`08:30`) or Google Sheets time values; the workflow accepts both.
+
+**Create the Google login (OAuth), once.** In [Google Cloud Console](https://console.cloud.google.com/):
+
+1. Create a **project** (e.g. "n8n").
+2. In **APIs & Services → Library**, enable the **Google Sheets API**, **Google Drive API** (n8n uses it
+   to list your documents) and **Gmail API**.
+3. Set up the **OAuth consent screen**: user type **External**, and add your own Google address as a
+   **test user**.
+4. Create an **OAuth client ID** of type **Web application**, with this *Authorized redirect URI*:
+   ```text
+   http://localhost:5678/rest/oauth2-credential/callback
+   ```
+   On a server, use the *OAuth Redirect URL* that n8n shows in the credential screen (your HTTPS domain).
+5. In n8n, create two credentials, **Google Sheets OAuth2 API** and **Gmail OAuth2 API**. Paste the same
+   Client ID and Client Secret in both and click **Sign in with Google**.
+
+> While the consent screen is in **Testing**, Google expires the login after 7 days, so a monthly run
+> would fail until you sign in again. For real use, change the publishing status to **In production**
+> (or choose user type **Internal** if you have Google Workspace).
+
+**Set up the workflow:**
+
+1. In **Settings**, change `emailTo` to whoever should receive the summary.
+2. In **Read attendance sheet**, choose the Google Sheets credential, the document (*From list*) and the sheet.
+3. In **Send summary email**, choose the Gmail credential.
+4. Click **Execute → From Run manually (test)** to check, then **Publish**. This sends a **real** email.
+
+> Running `import-examples` again resets this workflow, including the document and credentials you chose.
 
 ## 8. Send real email with Gmail
 
+**With the Gmail node (tested):** the Google workflow in section 7 already sends with Gmail, using the
+OAuth login you created there.
+
+**With SMTP and an App Password (alternative, for the CSV workflow):**
+
 > ⚠️ **Not tested yet.** These are instructions only; they have not been tried with a real Gmail account.
 
-The easiest way is Gmail's SMTP with an **App Password** (a separate password just for n8n,
+This uses an **App Password** (a separate password just for n8n,
 which you can revoke at any time without changing your real password).
 
 1. Your Google account must have **2-Step Verification** on.
@@ -360,7 +383,7 @@ docker-compose.yml        the services: postgres, n8n, mailpit, caddy (productio
 .env.example              template for .env (your secrets; .env itself is never committed)
 caddy/Caddyfile           HTTPS configuration for your domain
 data/attendance.csv       example attendance data (fictitious)
-workflows/                example workflow, as JSON
+workflows/                example workflows (CSV -> email, Google Sheets -> Gmail), as JSON
 credentials/              example credential (Mailpit SMTP; contains no secrets)
 scripts/                  backup, restore, update, import-examples (.ps1 for Windows, .sh for Mac/Linux)
 backups/                  where backups are written (ignored by Git)
@@ -368,5 +391,5 @@ backups/                  where backups are written (ignored by Git)
 ```
 
 **Automatic tests (CI):** on every push, GitHub Actions validates the configuration and scripts,
-starts the whole stack, waits for n8n's `/healthz`, imports the example, runs it and checks the
+starts the whole stack, waits for n8n's `/healthz`, imports the examples, runs the CSV one and checks the
 email reached Mailpit, then tests backup → simulated data loss → restore, and the update script.
